@@ -181,7 +181,25 @@ const PROG = {
     {id:"mountain", nom:"Mountain climbers", s:2, r:"30", u:"s", rest:30}
   ]}
 };
-const EXO = {}; for (const k in PROG) for (const e of PROG[k].exos) EXO[e.id] = {...e, jourKey:k};
+/* Pause jambes : du 15/12/2026 au 14/01/2027 inclus, le jeudi passe en B' ; retour automatique ensuite */
+const PAUSE = {debut:"2026-12-15", fin:"2027-01-14", retour:"2027-01-21"};
+PROG.B2 = {nom:"Épaules, dos et abdos", jour:"Jeudi", focus:"Sans jambes · tout assis ou allongé", cardio:"10 min d'ergomètre à bras si la salle en a un. Sinon, pas de cardio ce jour-là.", exos:[
+  {id:"dev_epaules", nom:"Développé épaules machine", s:4, r:"8-10", rest:120},
+  {id:"tirage_serre", nom:"Tirage vertical prise serrée neutre", s:3, r:"10-12", rest:90},
+  {id:"dc_halteres", nom:"Développé couché haltères", s:3, r:"10-12", rest:90},
+  {id:"ecartes_poulie", nom:"Écartés à la poulie (vis-à-vis)", s:3, r:"12-15", rest:60, ref:"Repris de ta séance pecs"},
+  {id:"oiseau", nom:"Oiseau à la machine (pec deck inversé)", s:3, r:"12-15", rest:60},
+  {id:"pullover", nom:"Pull-over à la poulie", s:3, r:"12-15", rest:60, ref:"Repris de ta séance dos"},
+  {id:"crunch", nom:"Crunch poulie ou machine", s:3, r:"12-15", rest:45},
+  {id:"russian", nom:"Russian twists assis", s:3, r:"20", rest:45, ref:"10 de chaque côté, pieds au sol"},
+  {id:"planche", nom:"Gainage planche", s:3, r:"30-45", u:"s", rest:45}
+]};
+PROG.C2 = {...PROG.C, cardio:PROG.C.cardio + " Si tes jambes doivent rester au repos : ergomètre à bras.", exos:PROG.C.exos.map(e => e.id === "mountain" ? {id:"planche", nom:"Gainage planche", s:2, r:"30-45", u:"s", rest:30, ref:"Remplace les mountain climbers pendant la pause jambes"} : e)};
+const TAGS = {A:"A", B:"B", C:"C", B2:"B'", C2:"C"};
+for (const k in PROG) PROG[k].tag = TAGS[k];
+const inPause = d => d >= PAUSE.debut && d <= PAUSE.fin;
+const activeKeys = d => inPause(d) ? ["A","B2","C2"] : ["A","B","C"];
+const EXO = {}; for (const k in PROG) for (const e of PROG[k].exos) if (!EXO[e.id]) EXO[e.id] = {...e, jourKey:k};
 
 /* ---------- Utilitaires ---------- */
 const $ = s => document.querySelector(s);
@@ -249,17 +267,26 @@ function render(){ ({programme:rProg, seance:rSeance, historique:rHist, progres:
 
 /* ---------- Vue Programme ---------- */
 function rProg(){
-  const days = Object.entries(PROG).map(([k,d]) => `
+  const t = today(), before = t < PAUSE.debut, during = inPause(t);
+  const keys = activeKeys(t); if (before) keys.splice(2, 0, "B2");
+  const banner = before || during ? `
+    <div class="card stack" style="gap:6px;border-color:var(--warn)">
+      <span class="pill warn">${during ? "Pause jambes en cours" : "Pause jambes à venir"}</span>
+      <h3>${during ? "Jusqu'au jeudi 14 janvier : séance B' le jeudi" : "Du 15 décembre au 14 janvier : le jeudi passe en séance B'"}</h3>
+      <p class="muted" style="margin:0;font-size:.9rem">La séance jambes est remplacée par une séance épaules, dos et abdos, entièrement assise ou allongée. Les mountain climbers du samedi deviennent du gainage. Le programme initial revient tout seul : séance jambes de retour le <b>jeudi 21 janvier</b>. Reprends-la avec des charges plus légères (environ 70 %) la première semaine.</p>
+      <p class="muted" style="margin:0;font-size:.9rem">Si l'arrêt vient d'une blessure, remplace aussi le vélo ou l'elliptique des séances A et C par l'ergomètre à bras, et demande l'avis de ton médecin ou kiné.</p>
+    </div>` : "";
+  const days = keys.map(k => [k, PROG[k]]).map(([k,d]) => `
     <article class="card day">
       <div class="row" style="justify-content:space-between;align-items:flex-start">
-        <div><div class="eyebrow">${d.jour}</div><h3>${d.nom}</h3><div class="muted" style="font-size:.85rem">${d.focus}</div></div>
-        <div class="tag">${k}</div>
+        <div><div class="eyebrow">${d.jour}${k==="B2"&&before?" · du 15/12 au 14/01":""}</div><h3>${d.nom}</h3><div class="muted" style="font-size:.85rem">${d.focus}</div></div>
+        <div class="tag">${d.tag}</div>
       </div>
       <ul class="exlist">${d.exos.map(e => `
         <li><span>${esc(e.nom)}</span><span class="presc">${e.s} × ${e.r}${e.u==="s"?" s":""} · ${e.rest} s</span>
         ${e.ref ? `<span class="sub">${esc(e.ref)}</span>` : ""}</li>`).join("")}</ul>
       <div class="cardio"><b>Cardio de fin :</b> ${d.cardio}</div>
-      <button class="btn primary" data-start="${k}">Démarrer la séance ${k}</button>
+      <button class="btn primary" data-start="${k}">Démarrer la séance ${d.tag}</button>
     </article>`).join("");
   $("#v-programme").innerHTML = `
     <div class="card stack" style="gap:6px">
@@ -267,6 +294,7 @@ function rProg(){
       <h2>Perdre du gras, s'affiner, reprendre du muscle</h2>
       <p class="muted" style="margin:0">3 séances de 60 à 75 min. Chaque groupe musculaire est travaillé au moins 2 fois par semaine, ce qui marche mieux en reprise que l'ancien découpage 1 muscle par jour. Format : exercice · séries × répétitions · repos.</p>
     </div>
+    ${banner}
     <div class="daycards">${days}</div>
     <h2 style="margin-top:8px">Règles du jeu</h2>
     <div class="rules">
@@ -280,8 +308,8 @@ function rProg(){
 
 /* ---------- Vue Séance ---------- */
 let draft = lsGet("cr_draft", null);
-function suggestedDay(){ const w = new Date().getDay(); return w === 2 ? "A" : w === 4 ? "B" : w === 6 ? "C" : nextAfterLast(); }
-function nextAfterLast(){ const l = [...Store.sessions].sort((a,b)=>(b.date+b.ts).localeCompare(a.date+a.ts))[0]; return !l ? "A" : l.jour === "A" ? "B" : l.jour === "B" ? "C" : "A"; }
+function suggestedDay(){ const k = activeKeys(today()), w = new Date().getDay(); return w === 2 ? k[0] : w === 4 ? k[1] : w === 6 ? k[2] : nextAfterLast(); }
+function nextAfterLast(){ const l = [...Store.sessions].sort((a,b)=>(b.date+b.ts).localeCompare(a.date+a.ts))[0]; const k = activeKeys(today()); if (!l) return k[0]; const i = ["A","B","C"].indexOf(l.jour[0]); return k[(i + 1) % 3]; }
 function lastFor(id){
   const s = [...Store.sessions].sort((a,b)=>(b.date+(b.ts||"")).localeCompare(a.date+(a.ts||""))).find(s => s.exos?.some(e => e.id === id && e.sets?.length));
   return s ? {date:s.date, sets:s.exos.find(e => e.id === id).sets} : null;
@@ -301,7 +329,7 @@ function rSeance(){
     v.innerHTML = `
       <div class="card stack">
         <div><div class="eyebrow">Nouvelle séance</div><h2>Quelle séance aujourd'hui ?</h2></div>
-        <div class="picker">${Object.entries(PROG).map(([kk,d]) => `<button type="button" data-k="${kk}" aria-pressed="${kk===k}"><b>${kk} · ${d.jour}</b><span>${d.nom}</span></button>`).join("")}</div>
+        <div class="picker">${activeKeys(today()).map(kk => [kk, PROG[kk]]).map(([kk,d]) => `<button type="button" data-k="${kk}" aria-pressed="${kk===k}"><b>${d.tag} · ${d.jour}</b><span>${d.nom}</span></button>`).join("")}</div>
         <button class="btn primary" id="go">Commencer</button>
       </div>`;
     let pick = k;
@@ -315,7 +343,7 @@ function rSeance(){
   v.innerHTML = `
     <div class="card stack" style="gap:10px">
       <div class="row" style="justify-content:space-between">
-        <div><div class="eyebrow">Séance ${draft.jour} · ${P.jour}</div><h2>${P.nom}</h2></div>
+        <div><div class="eyebrow">Séance ${P.tag} · ${P.jour}</div><h2>${P.nom}</h2></div>
         <span class="pill ${doneCount===total?"good":""} num">${doneCount}/${total} séries</span>
       </div>
       <div class="row"><label class="field">Date<input type="date" id="sdate" value="${draft.date}"></label></div>
@@ -410,7 +438,7 @@ function rHist(){
   if (!list.length){ $("#v-historique").innerHTML = `<div class="empty">Aucune séance enregistrée pour l'instant.<br>Lance ta première depuis l'onglet <b>Séance</b> : elle apparaîtra ici avec le détail des séries.</div>`; return; }
   $("#v-historique").innerHTML = `<h2>${list.length} séance${list.length>1?"s":""}</h2>` + list.map(s => {
     const vol = s.exos.reduce((n,e) => n + e.sets.reduce((m,x) => m + (e.u==="s"?0:(x.kg||0)*(x.reps||0)), 0), 0);
-    return `<details class="sess"><summary><span class="badge">${s.jour}</span>
+    return `<details class="sess"><summary><span class="badge">${PROG[s.jour]?.tag ?? esc(s.jour)}</span>
       <span><b>${PROG[s.jour]?.nom ?? ""}</b><br><span class="muted" style="font-size:.82rem">${fmtDate(s.date)} · ${s.duree ? s.duree+" min" : ""}${s.cardio ? " · cardio "+s.cardio+" min" : ""}</span></span>
       <span class="num muted" style="font-size:.85rem">${Math.round(vol).toLocaleString("fr-FR")} kg</span></summary>
       <div class="sessbody">${s.exos.map(e => `<div class="l"><span>${esc(e.nom)}</span><span>${e.sets.map(x => (x.kg?x.kg+"×":"")+x.reps+(e.u==="s"?"s":"")).join(" · ")}</span></div>`).join("")}
@@ -451,7 +479,7 @@ function rProgres(){
 
     <div class="card stack">
       <div><div class="eyebrow">Force</div><h2>Progression par exercice</h2></div>
-      <select id="pex" aria-label="Exercice">${["A","B","C"].map(k => `<optgroup label="${k} · ${PROG[k].nom}">${options.filter(o => o.jourKey===k).map(o => `<option value="${o.id}" ${o.id===progEx?"selected":""}>${esc(o.nom)}${done.has(o.id)?"":" (pas encore fait)"}</option>`).join("")}</optgroup>`).join("")}</select>
+      <select id="pex" aria-label="Exercice">${["A","B","B2","C"].map(k => `<optgroup label="${PROG[k].tag} · ${PROG[k].nom}">${options.filter(o => o.jourKey===k).map(o => `<option value="${o.id}" ${o.id===progEx?"selected":""}>${esc(o.nom)}${done.has(o.id)?"":" (pas encore fait)"}</option>`).join("")}</optgroup>`).join("")}</select>
       ${pts.length ? chart([{name:"Charge max", color:"var(--accent)", pts:pts.map(p => ({d:p.date, y:p.best}))},{name:"1RM estimé", color:"var(--warn)", pts:pts.map(p => ({d:p.date, y:p.rm}))}], "kg")
         : `<div class="empty">Pas encore de données pour cet exercice. Elles apparaissent dès ta première séance enregistrée.</div>`}
       <p class="muted" style="margin:0;font-size:.82rem">Le 1RM estimé (formule d'Epley) combine charge et répétitions : il monte aussi quand tu fais plus de reps à charge égale.</p>

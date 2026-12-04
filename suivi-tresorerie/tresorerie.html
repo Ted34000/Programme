@@ -263,7 +263,8 @@ function addMonths(s, k, day) {
   const d = Math.min(day ?? +s.slice(8, 10), dim(y, m));
   return `${y}-${pad(m + 1)}-${pad(d)}`;
 }
-const TODAY = (() => { const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`; })();
+const localToday = () => { const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`; };
+let TODAY = localToday();
 const monthStart = s => s.slice(0, 8) + "01";
 const monthEnd = s => addDays(addMonths(monthStart(s), 1), -1);
 const fmtD = (s, o) => new Date(D(s)).toLocaleDateString("fr-FR", { timeZone: "UTC", ...o });
@@ -341,10 +342,12 @@ async function initStore() {
     if (!incoming) { if (!snap.metadata?.fromCache) { state = normalize(null); rev++; render(); } return; }
     if (JSON.stringify(incoming) === JSON.stringify(state)) { if (mode === "db" && $("#view .loading-flag")) render(); return; }
     if (pendingSave || saving) return;
+    if ((incoming.maj || 0) < (state.maj || 0)) return;
     state = incoming; rev++; lsSet("treso-cache", state); render();
   }, err => { clearTimeout(timer); setSync("err", "Synchronisation interrompue (" + err.code + ")"); });
 }
 function persist() {
+  state.maj = Date.now();
   rev++; lsSet("treso-cache", state); render();
   if (mode !== "db") return;
   pendingSave = true; setSync("saving", "Enregistrement…");
@@ -607,6 +610,7 @@ function readFields(root, fields) {
   return v;
 }
 function openForm({ title, fields, values = {}, onSave, onDelete, saveLabel = "Enregistrer" }) {
+  try { refreshDay(); } catch {}
   const host = $("#sheet");
   host.innerHTML = `<div class="sheet-back"><form class="sheet" novalidate>
     <div class="card-head" style="margin:0"><h2>${esc(title)}</h2><button type="button" class="btn ghost sm" data-close>Fermer</button></div>
@@ -710,14 +714,16 @@ function formReleve(r) {
   if (!state.comptes.length) { toast("Crée d'abord un compte."); location.hash = "comptes"; return; }
   openForm({
     title: r ? "Modifier le solde" : "Saisir un solde bancaire",
-    values: r || { date: TODAY, compteId: defaultAcc() },
+    values: r ? { ...r, solde: Math.abs(r.solde), decouvert: r.solde < 0 } : { date: TODAY, compteId: defaultAcc() },
     fields: [
       { id: "compteId", label: "Compte", type: "select", options: accOptions() },
       { id: "date", label: "Date", type: "date", required: true, max: TODAY },
-      { id: "solde", label: "Solde lu sur le relevé / l'appli bancaire", type: "money", required: true, full: true, hint: "Les prévisions repartent de ce solde." },
+      { id: "solde", label: "Solde lu sur le relevé / l'appli bancaire", type: "money", required: true, full: true, hint: "Les prévisions repartent de ce solde. Virgule ou point acceptés." },
+      { id: "decouvert", label: "Solde négatif (compte à découvert)", type: "checkbox", full: true },
     ],
     onSave: v => {
       if (v.date > TODAY) return "Le solde saisi doit être daté d'aujourd'hui ou avant.";
+      v.solde = v.decouvert ? -Math.abs(v.solde) : v.solde; delete v.decouvert;
       const dup = state.releves.find(x => x !== r && x.compteId === v.compteId && x.date === v.date);
       if (dup) { dup.solde = v.solde; if (r) state.releves = state.releves.filter(x => x !== r); }
       else if (r) Object.assign(r, v); else state.releves.push({ id: uid(), ...v });
@@ -1195,6 +1201,7 @@ window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); }
 
 document.addEventListener("click", e => {
   const t = e.target.closest("[data-act]"); if (!t) return;
+  try { refreshDay(); } catch {}
   const id = t.dataset.id, act = t.dataset.act;
   switch (act) {
     case "add-compte": return formCompte();
@@ -1253,5 +1260,15 @@ document.addEventListener("submit", e => {
 $("#today-label").textContent = fmtD(TODAY, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 render();
 initStore();
+// L'appli peut rester ouverte plusieurs jours (écran d'accueil du téléphone) : on remet la date à jour au retour.
+const refreshDay = () => {
+  const t = localToday(); if (t === TODAY) return;
+  TODAY = t; simCache.clear(); rev++;
+  $("#today-label").textContent = fmtD(TODAY, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  if (!$("#sheet").firstChild) render();
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshDay(); });
+window.addEventListener("focus", refreshDay);
+setInterval(refreshDay, 60000);
 })();
 </script>
